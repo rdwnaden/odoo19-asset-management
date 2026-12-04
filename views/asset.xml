@@ -64,13 +64,15 @@
                                     <field name="antivirus_license_id" required="antivirus" invisible="not antivirus" domain="[('category_id.name', '=', 'Antivirus'), ('available_stock', '>', 0)]" options="{'no_open': True, 'no_create': True}"/>
                                     <field name="is_pc" invisible="1"/>
                                     <field name="is_ups" invisible="1"/>
+                                    <field name="is_monitor" invisible="1"/>
+                                    <field name="has_monitor" invisible="not is_pc"/>
+                                    <field name="monitor_asset_id" invisible="not is_pc or not has_monitor" required="has_monitor" domain="[('category_id.name', '=', 'Monitor')]" options="{'no_create': True}"/>
                                     <field name="has_ups" invisible="not is_pc"/>
                                     <field name="ups_asset_id" invisible="not is_pc or not has_ups" required="has_ups" domain="[('category_id.name', '=', 'UPS')]" options="{'no_create': True}"/>
                                 </group>
                                 <group>
                                     <field name="charger"/>
                                     <field name="bag"/>
-                                    <field name="has_monitor"/>
                                     <field name="mouse"/>
                                     <field name="keyboard"/>
                                 </group>
@@ -81,6 +83,18 @@
                         </page>
                         <page string="Used By PC" invisible="not is_ups">
                             <field name="pc_asset_ids" readonly="1">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="employee_id"/>
+                                    <field name="division_id"/>
+                                    <field name="location_id"/>
+                                    <field name="asset_company_id"/>
+                                    <field name="state"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Used By PC" invisible="not is_monitor">
+                            <field name="pc_monitor_ids" readonly="1">
                                 <list>
                                     <field name="name"/>
                                     <field name="employee_id"/>

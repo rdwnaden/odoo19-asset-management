@@ -72,7 +72,11 @@ class Asset(models.Model):
     pc_asset_ids = fields.One2many("itsm.asset", "ups_asset_id", string="Used By PC", readonly=True)
     is_pc = fields.Boolean(string="Is PC", compute="_compute_is_pc")
     is_ups = fields.Boolean(string="Is UPS", compute="_compute_is_ups")
+
     has_monitor = fields.Boolean(string="Monitor", default=False, tracking=True)
+    monitor_asset_id = fields.Many2one("itsm.asset",string="Monitor Number",tracking=True,domain="[('category_id.name', '=', 'Monitor'),('pc_monitor_ids', '=', False)]")
+    pc_monitor_ids = fields.One2many("itsm.asset","monitor_asset_id",string="Used By PC",readonly=True)
+    is_monitor = fields.Boolean(string="Is Monitor",compute="_compute_is_monitor")
 
     lisence_id = fields.Many2one("itsm.lisence", string="License", tracking=True)
     antivirus_license_id = fields.Many2one("itsm.lisence", string="Antivirus Software", tracking=True, domain="[('category_id.name', '=', 'Antivirus'), ('available_stock', '>', 0)]",)
@@ -84,6 +88,11 @@ class Asset(models.Model):
     def _onchange_antivirus(self):
         if not self.antivirus:
             self.antivirus_license_id = False
+
+    @api.onchange("has_monitor")
+    def _onchange_has_monitor(self):
+        if not self.has_monitor:
+            self.monitor_asset_id = False
 
     @api.constrains("antivirus", "antivirus_license_id")
     def _check_antivirus_license_stock(self):
@@ -128,11 +137,19 @@ class Asset(models.Model):
         for record in self:
             record.is_ups = record.category_id.name == "UPS"
 
+    @api.depends("category_id")
+    def _compute_is_monitor(self):
+        for record in self:
+            record.is_monitor = record.category_id.name == "Monitor"
+
     @api.onchange("category_id")
     def _onchange_category_id(self):
         if self.category_id.name != "PC":
             self.has_ups = False
             self.ups_asset_id = False
+
+            self.has_monitor = False
+            self.monitor_asset_id = False
 
     @api.constrains("ups_asset_id")
     def _check_ups_assignment(self):
@@ -152,7 +169,37 @@ class Asset(models.Model):
                         )
                     )
 
-    
+    @api.constrains("monitor_asset_id")
+    def _check_monitor_assignment(self):
+        for record in self:
+            if record.monitor_asset_id:
+
+                # Pastikan hanya PC yang dapat menggunakan Monitor
+                if record.category_id.name != "PC":
+                    raise ValidationError(
+                        "Only PC assets can be assigned a Monitor."
+                    )
+
+                # Pastikan aset yang dipilih benar-benar Monitor
+                if record.monitor_asset_id.category_id.name != "Monitor":
+                    raise ValidationError(
+                        "Selected asset is not a Monitor."
+                    )
+
+                # Periksa apakah Monitor sudah digunakan PC lain
+                other_pcs = self.search([
+                    ("monitor_asset_id", "=", record.monitor_asset_id.id),
+                    ("id", "!=", record.id),
+                ])
+
+                if other_pcs:
+                    raise ValidationError(
+                        "Monitor %s sudah digunakan oleh PC %s."
+                        % (
+                            record.monitor_asset_id.name,
+                            ", ".join(other_pcs.mapped("name")),
+                        )
+                    )
     
     def copy(self, default=None):
         default = dict(default or {})
