@@ -72,6 +72,7 @@ class Asset(models.Model):
     pc_asset_ids = fields.One2many("itsm.asset", "ups_asset_id", string="Used By PC", readonly=True)
     is_pc = fields.Boolean(string="Is PC", compute="_compute_is_pc")
     is_ups = fields.Boolean(string="Is UPS", compute="_compute_is_ups")
+    has_monitor = fields.Boolean(string="Monitor", default=False, tracking=True)
 
     lisence_id = fields.Many2one("itsm.lisence", string="License", tracking=True)
     antivirus_license_id = fields.Many2one("itsm.lisence", string="Antivirus Software", tracking=True, domain="[('category_id.name', '=', 'Antivirus'), ('available_stock', '>', 0)]",)
