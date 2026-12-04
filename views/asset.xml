@@ -152,7 +152,9 @@
                 <field name="mouse" width="120" optional="hide"/>
                 <field name="keyboard" width="120" optional="hide"/>
                 <field name="has_ups" width="120" optional="hide"/>
+                <field name="ups_asset_id" width="120" optional="hide"/>
                 <field name="has_monitor" width="120" optional="hide"/>
+                <field name="monitor_asset_id" width="120" optional="hide"/>
             </list>
 
         </field>
