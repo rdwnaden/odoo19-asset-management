@@ -7,13 +7,17 @@
         <field name="model">itsm.asset</field>
         <field name="arch" type="xml">
             <form string="Asset">
+                <header>
+                    <button name="action_generate_ga_asset_number" type="object" string="Generate GA Asset Number" class="btn-primary" invisible="ga_asset_number"/>
+                </header>
                 <sheet>
                     <group> 
                         <group>
                             <div class="oe_title">
                                 <label for="name"/>
                                 <h1>
-                                    <field name="name" placeholder="Asset Number"/>
+                                    <field name="name" placeholder="Acc Asset Number"/>
+                                    <field name="ga_asset_number" placeholder="GA Asset Number"/>
                                 </h1>
                             </div>
                         </group>
@@ -31,6 +35,7 @@
                             <field name="serial_number"/>
                             <field name="brand_id" options="{'no_open': True, 'no_create': True}"/>
                             <field name="purchase_date"/>
+                            <field name="receive_date"/>
                             <field name="used_date"/>
                             <field name="asset_label_generated"/>
                         </group>
@@ -128,12 +133,14 @@
 
             <list>
                 <field name="name" width="150"/>
+                <field name="ga_asset_number" width="150" optional="show"/>
                 <field name="category_id" optional="show"/>
                 <field name="ram" width="50" optional="show"/>
                 <field name="storage_type" string="Storage" optional="show"/>
                 <field name="storage_size" optional="show"/>
                 <field name="specification" string="Details" width="150" optional="show"/>
                 <field name="purchase_date" width="120" optional="show"/>
+                <field name="receive_date" width="120" optional="hide"/>
                 <field name="used_date" width="120" optional="hide"/>
                 <field name="serial_number" width="180" optional="show"/>
                 <field name="brand_id" optional="show"/>

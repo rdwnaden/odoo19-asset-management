@@ -11,9 +11,11 @@ class Asset(models.Model):
     _description = 'Asset'
 
     name = fields.Char(string='Asset Number', tracking=True)
+    ga_asset_number = fields.Char(string='GA Asset Number', readonly=True, copy=False, index=True, tracking=True)
     category_id = fields.Many2one('itsm.category', string='Category', tracking=True)
     serial_number = fields.Char(string='Serial Number', tracking=True)
     purchase_date = fields.Date('Purchase Date', tracking=True)
+    receive_date = fields.Date('Receive Date', tracking=True)
     used_date = fields.Date('Used Date', tracking=True)
     state = fields.Selection([
         ('in_use', 'In Use'),
@@ -83,6 +85,13 @@ class Asset(models.Model):
     asset_image = fields.Image(string="Picture", max_width=1280, max_height=1280, tracking=False)
     asset_label_generated = fields.Boolean(string='Label Generated', default=False, tracking=True)
 
+    _sql_constraints = [
+        (
+            'ga_asset_number_unique',
+            'UNIQUE(ga_asset_number)',
+            'GA Asset Number already exists!'
+        ),
+    ]
 
     @api.onchange("antivirus")
     def _onchange_antivirus(self):
@@ -224,6 +233,96 @@ class Asset(models.Model):
             if duplicate:
                 raise ValidationError("Asset Number already exists!")
 
+
+    
+    def action_generate_ga_asset_number(self):
+        for asset in self:
+
+            # Pastikan asset sudah disimpan
+            if not asset.id:
+                raise ValidationError(
+                    "Please save the asset first."
+                )
+
+            # Cegah generate ulang
+            if asset.ga_asset_number:
+                raise ValidationError(
+                    "GA Asset Number already generated!"
+                )
+
+            # Validasi category
+            if not asset.category_id or not asset.category_id.code:
+                raise ValidationError(
+                    "Category Code is required!"
+                )
+
+            # Validasi receive date
+            if not asset.receive_date:
+                raise ValidationError(
+                    "Receive Date is required!"
+                )
+
+            # Format YYYYMM dari Receive Date
+            receive_date = fields.Date.to_date(
+                asset.receive_date
+            )
+            month_key = receive_date.strftime('%Y%m')
+
+            category_id = asset.category_id.id
+            category_code = asset.category_id.code
+
+            # Prefix GA Number
+            prefix = "%s%s" % (
+                category_code,
+                month_key
+            )
+
+            # Lock berdasarkan category dan bulan.
+            # Lock otomatis dilepas saat transaksi selesai.
+            self.env.cr.execute(
+                "SELECT pg_advisory_xact_lock(%s, %s)",
+                (
+                    category_id,
+                    int(month_key)
+                )
+            )
+
+            # Ambil semua nomor dengan prefix yang sama
+            existing_assets = self.search([
+                ('ga_asset_number', '=like', prefix + '%')
+            ])
+
+            # Cari nomor urut terbesar
+            max_sequence = 0
+
+            for existing in existing_assets:
+                number = existing.ga_asset_number or ''
+
+                suffix = number[len(prefix):]
+
+                if suffix.isdigit():
+                    max_sequence = max(
+                        max_sequence,
+                        int(suffix)
+                    )
+
+            # Nomor berikutnya
+            sequence_number = max_sequence + 1
+
+            # Generate GA Asset Number
+            ga_number = "%s%03d" % (
+                prefix,
+                sequence_number
+            )
+
+            # Simpan
+            asset.write({
+                'ga_asset_number': ga_number
+            })
+
+        return True
+
+    
 
     def action_generate_asset_label(self):
         if not self:
@@ -1104,3 +1203,20 @@ class Asset(models.Model):
             'url': '/web/content/%s?download=true' % attachment.id,
             'target': 'self',
         }
+
+
+# class AssetGASequence(models.Model):
+#     _name = 'itsm.asset.ga.sequence'
+#     _description = 'GA Asset Monthly Sequence'
+
+#     category_id = fields.Many2one('itsm.category', string='Category', required=True, ondelete='cascade', index=True)
+#     month = fields.Char(string='Month', required=True, index=True)
+#     number_next = fields.Integer(string='Next Number', default=1, required=True)
+
+#     _sql_constraints = [
+#         (
+#             'category_month_unique',
+#             'UNIQUE(category_id, month)',
+#             'Category and month must be unique!'
+#         ),
+#     ]

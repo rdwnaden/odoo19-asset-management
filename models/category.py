@@ -9,6 +9,7 @@ class Category(models.Model):
 
     name = fields.Char(string='Name')
     icon = fields.Char(string="Icon", default="fa-cube")
+    code = fields.Char(string='Code')
     
     @api.constrains("name")
     def _check_unique_name(self):
