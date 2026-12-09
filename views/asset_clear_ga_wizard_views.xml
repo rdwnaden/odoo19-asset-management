@@ -1,0 +1,35 @@
+<odoo>
+    <record id="view_asset_clear_ga_wizard_form" model="ir.ui.view">
+        <field name="name">asset.clear.ga.wizard.form</field>
+        <field name="model">itsm.asset.clear.ga.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Confirm Clear GA Asset Number">
+                <group>
+                    <field name="asset_ids" invisible="1"/>
+
+                    <div class="alert alert-warning" role="alert">
+                        <strong>Are you sure?</strong>
+                        <p>
+                            You are about to clear GA Asset Number
+                            for the selected assets.
+                        </p>
+                        <p>
+                            This action cannot be undone.
+                        </p>
+                    </div>
+                </group>
+
+                <footer>
+                    <button name="action_confirm_clear"
+                            type="object"
+                            string="Yes, Clear"
+                            class="btn-danger"/>
+
+                    <button string="No, Cancel"
+                            special="cancel"
+                            class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

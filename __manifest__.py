@@ -40,7 +40,7 @@ Long description of module's purpose
 
         'views/lisence.xml',
         'views/asset_label_wizard_views.xml',
-
+        'views/asset_clear_ga_wizard_views.xml',
     ],
     # only loaded in demonstration mode
     'demo': [

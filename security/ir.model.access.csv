@@ -17,3 +17,4 @@ access_asset_stock_movement,asset.stock.movement,model_asset_stock_movement,base
 access_itsm_lisence,itsm.lisence,model_itsm_lisence,,1,1,1,1
 
 access_asset_label_wizard,access.asset.label.wizard,model_itsm_asset_label_wizard,base.group_user,1,1,1,1
+access_asset_clear_ga_wizard,access.asset.clear.ga.wizard,model_itsm_asset_clear_ga_wizard,base.group_user,1,1,1,1

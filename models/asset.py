@@ -370,6 +370,22 @@ class Asset(models.Model):
         }
 
 
+    def action_clear_ga_asset_number(self):
+        if not self:
+            return False
+
+        return {
+            'type': 'ir.actions.act_window',
+            'name': 'Clear GA Asset Number',
+            'res_model': 'itsm.asset.clear.ga.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {
+                'default_asset_ids': [(6, 0, self.ids)],
+            },
+        }
+
+
     def action_generate_asset_label(self):
         if not self:
             return False
@@ -1171,3 +1187,47 @@ class AssetLabelWizard(models.TransientModel):
         return self.asset_ids.action_generate_asset_label_with_type(
             self.number_type
         )
+
+
+class AssetClearGANumberWizard(models.TransientModel):
+    _name = 'itsm.asset.clear.ga.wizard'
+    _description = 'Confirm Clear GA Asset Number'
+
+    asset_ids = fields.Many2many('itsm.asset',string='Assets',readonly=True)
+
+    def action_confirm_clear(self):
+        self.ensure_one()
+
+        assets_to_clear = self.asset_ids.filtered(
+            lambda asset: asset.ga_asset_number
+        )
+
+        cleared_count = len(assets_to_clear)
+        skipped_count = len(self.asset_ids) - cleared_count
+
+        if assets_to_clear:
+            assets_to_clear.write({
+                'ga_asset_number': False,
+            })
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': 'Clear GA Asset Number',
+                'message': (
+                    "Clear Completed.\n"
+                    "Cleared: %s\n"
+                    "Skipped: %s"
+                    % (cleared_count, skipped_count)
+                ),
+                'type': 'success',
+                'sticky': False,
+                'next': {
+                    'type': 'ir.actions.act_window_close',
+                },
+            },
+        }
+
+    def action_cancel(self):
+        return {'type': 'ir.actions.act_window_close'}

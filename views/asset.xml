@@ -212,6 +212,14 @@
         <field name="code">action = records.action_generate_ga_asset_number()</field>
     </record>
 
+    <record id="action_server_clear_ga_asset_number" model="ir.actions.server">
+        <field name="name">Clear GA Asset Number</field>
+        <field name="model_id" ref="model_itsm_asset"/>
+        <field name="binding_model_id" ref="model_itsm_asset"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">action = records.action_clear_ga_asset_number()</field>
+    </record>
 
     <!-- Action -->
 <record id="asset_action" model="ir.actions.act_window">
