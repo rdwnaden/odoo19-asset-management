@@ -322,13 +322,74 @@ class Asset(models.Model):
 
         return True
 
-    
 
     def action_generate_asset_label(self):
         if not self:
             return False
 
-        asset_names = self.mapped('name')
+        return {
+            'type': 'ir.actions.act_window',
+            'name': 'Generate Asset Label',
+            'res_model': 'itsm.asset.label.wizard',
+            'view_mode': 'form',
+            'view_id': self.env.ref(
+                'asset_management.view_asset_label_wizard_form'
+            ).id,
+            'target': 'new',
+            'context': {
+                'default_asset_ids': [(6, 0, self.ids)],
+            },
+        }
+
+    # ==========================================================
+    # [BARU] GENERATE ASSET LABEL BASED ON NUMBER TYPE
+    # ==========================================================
+
+    def action_generate_asset_label_with_type(self, number_type):
+
+        if not self:
+            return False
+
+        # ==========================================================
+        # [BARU] SELECT ASSET NUMBER FIELD
+        # ==========================================================
+
+        if number_type not in ('old', 'new'):
+            raise ValidationError(
+                "Please select a valid Asset Number type."
+            )
+
+        # Old Asset Number = name
+        # New Asset Number = ga_asset_number
+        number_field = (
+            'name' if number_type == 'old'
+            else 'ga_asset_number'
+        )
+
+        # ==========================================================
+        # [BARU] VALIDATE GA ASSET NUMBER
+        # ==========================================================
+
+        if number_type == 'new':
+
+            missing_numbers = self.filtered(
+                lambda asset: not asset.ga_asset_number
+            )
+
+            if missing_numbers:
+                missing_list = "\n".join(
+                    "%s" % (
+                        asset.name or asset.display_name
+                    )
+                    for asset in missing_numbers
+                )
+
+                raise ValidationError(
+                    "Some assets do not have a GA Asset Number yet:\n\n"
+                    "%s\n\n"
+                    "Please generate GA Asset Number first."
+                    % missing_list
+                )
 
         # ==========================================================
         # CHECK ASSET LABEL ALREADY GENERATED
@@ -339,11 +400,16 @@ class Asset(models.Model):
         )
 
         if already_generated:
-            asset_numbers = already_generated.mapped('name')
+
+            # [DIUBAH]
+            # Menampilkan nomor aset sesuai pilihan wizard.
+            asset_numbers = already_generated.mapped(number_field)
 
             asset_list = "\n".join(
-                "• %s" % (name or "Asset number not found")
-                for name in asset_numbers
+                "• %s" % (
+                    number or "Asset number not found"
+                )
+                for number in asset_numbers
             )
 
             raise ValidationError(
@@ -423,7 +489,6 @@ class Asset(models.Model):
         worksheet.set_column('R:R', 3)
         worksheet.set_column('S:S', 3)
         worksheet.set_column('T:T', 3)
-
 
         company_logo = self.env.company.logo
         logo_image = None
@@ -548,7 +613,10 @@ class Asset(models.Model):
             # ======================================================
 
             title = asset.specification or ''
-            asset_number = asset.name or ''
+
+            # [DIUBAH]
+            # Mengambil nomor aset sesuai pilihan wizard.
+            asset_number = getattr(asset, number_field) or ''
 
             # ======================================================
             # DATE
@@ -557,9 +625,14 @@ class Asset(models.Model):
             month = ''
             year = ''
 
-            if asset.purchase_date:
-                month = asset.purchase_date.strftime('%b').upper()
-                year = asset.purchase_date.strftime('%Y')
+            if number_type == 'new':
+                asset_date = asset.receive_date
+            else:
+                asset_date = asset.purchase_date
+
+            if asset_date:
+                month = asset_date.strftime('%b').upper()
+                year = asset_date.strftime('%Y')
 
             # ======================================================
             # LOGO
@@ -567,7 +640,14 @@ class Asset(models.Model):
             # A:B
             # ======================================================
 
-            worksheet.merge_range(row_1,start_col,row_2,start_col,'',logo_format)
+            worksheet.merge_range(
+                row_1,
+                start_col,
+                row_2,
+                start_col,
+                '',
+                logo_format
+            )
 
             company_logo = self.env.company.logo
 
@@ -583,13 +663,10 @@ class Asset(models.Model):
                     'company_logo.png',
                     {
                         'image_data': logo_image,
-
                         'x_scale': 0.04,
                         'y_scale': 0.04,
-
                         'x_offset': 3,
                         'y_offset': 4,
-
                         'object_position': 1,
                     }
                 )
@@ -599,41 +676,79 @@ class Asset(models.Model):
             # C:F
             # ======================================================
 
-            worksheet.merge_range(row_1,start_col + 1,row_1,end_col,title,title_format)
+            worksheet.merge_range(
+                row_1,
+                start_col + 1,
+                row_1,
+                end_col,
+                title,
+                title_format
+            )
 
             # ======================================================
             # ASSET NUMBER
             # C:D
             # ======================================================
 
-            worksheet.merge_range(row_2,start_col + 1,row_2,start_col + 3,asset_number,asset_number_format)
+            worksheet.merge_range(
+                row_2,
+                start_col + 1,
+                row_2,
+                start_col + 3,
+                asset_number,
+                asset_number_format
+            )
 
             # ======================================================
             # MONTH
             # E
             # ======================================================
 
-            worksheet.write(row_2,start_col + 4,month,month_format)
+            worksheet.write(
+                row_2,
+                start_col + 4,
+                month,
+                month_format
+            )
 
             # ======================================================
             # YEAR
             # F
             # ======================================================
 
-            worksheet.write(row_2,start_col + 5,year,year_format)
+            worksheet.write(
+                row_2,
+                start_col + 5,
+                year,
+                year_format
+            )
 
             # ======================================================
             # COMPANY
             # A:F
             # ======================================================
 
-            worksheet.merge_range(row_3,start_col,row_3,end_col,asset.asset_company_id.name,company_border_format)
+            worksheet.merge_range(
+                row_3,
+                start_col,
+                row_3,
+                end_col,
+                asset.asset_company_id.name,
+                company_border_format
+            )
 
             # ======================================================
             # EMPTY ROW
             # ======================================================
 
-            worksheet.merge_range(row_4,start_col,row_4,end_col,'',company_format)
+            worksheet.merge_range(
+                row_4,
+                start_col,
+                row_4,
+                end_col,
+                '',
+                company_format
+            )
 
         # ==========================================================
         # PRINT AREA
@@ -641,15 +756,23 @@ class Asset(models.Model):
 
         total_pages = (len(self) + 44) // 45
         total_rows = total_pages * 62
-        worksheet.print_area(0,0,total_rows - 1,19)
+
+        worksheet.print_area(
+            0,
+            0,
+            total_rows - 1,
+            19
+        )
 
         # ==========================================================
         # PAGE BREAKS
         # ==========================================================
 
         page_breaks = []
+
         for page in range(1, total_pages):
             page_breaks.append(page * 62)
+
         if page_breaks:
             worksheet.set_h_pagebreaks(page_breaks)
 
@@ -659,6 +782,7 @@ class Asset(models.Model):
 
         workbook.close()
         output.seek(0)
+
         file_data = output.read()
         output.close()
 
@@ -679,8 +803,8 @@ class Asset(models.Model):
         for asset in self:
             asset.message_post(
                 body=(
-                    "Label Generated Successfully"
-                    "Date/Time: %s"
+                    "Label Generated Successfully<br/>"
+                    "Date/Time: %s<br/>"
                     "Generated By: %s"
                     % (
                         fields.Datetime.context_timestamp(
@@ -1205,18 +1329,30 @@ class Asset(models.Model):
         }
 
 
-# class AssetGASequence(models.Model):
-#     _name = 'itsm.asset.ga.sequence'
-#     _description = 'GA Asset Monthly Sequence'
+# ==========================================================
+# [BARU] ASSET LABEL WIZARD
+# ==========================================================
 
-#     category_id = fields.Many2one('itsm.category', string='Category', required=True, ondelete='cascade', index=True)
-#     month = fields.Char(string='Month', required=True, index=True)
-#     number_next = fields.Integer(string='Next Number', default=1, required=True)
+class AssetLabelWizard(models.TransientModel):
+    _name = 'itsm.asset.label.wizard'
+    _description = 'Generate Asset Label Wizard'
 
-#     _sql_constraints = [
-#         (
-#             'category_month_unique',
-#             'UNIQUE(category_id, month)',
-#             'Category and month must be unique!'
-#         ),
-#     ]
+    asset_ids = fields.Many2many('itsm.asset', string='Assets', required=True)
+    number_type = fields.Selection(
+        [
+            ('old', 'Old Asset Number'),
+            ('new', 'New Asset Number'),
+        ],
+        string='Asset Number Type', required=True, default='old')
+
+    def action_generate(self):
+        self.ensure_one()
+
+        if not self.asset_ids:
+            raise ValidationError(
+                "Please select at least one asset."
+            )
+
+        return self.asset_ids.action_generate_asset_label_with_type(
+            self.number_type
+        )

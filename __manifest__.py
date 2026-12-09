@@ -39,6 +39,8 @@ Long description of module's purpose
         'views/templates.xml',
 
         'views/lisence.xml',
+        'views/asset_label_wizard_views.xml',
+
     ],
     # only loaded in demonstration mode
     'demo': [
