@@ -183,19 +183,16 @@ class Asset(models.Model):
         for record in self:
             if record.monitor_asset_id:
 
-                # Pastikan hanya PC yang dapat menggunakan Monitor
                 if record.category_id.name != "PC":
                     raise ValidationError(
                         "Only PC assets can be assigned a Monitor."
                     )
 
-                # Pastikan aset yang dipilih benar-benar Monitor
                 if record.monitor_asset_id.category_id.name != "Monitor":
                     raise ValidationError(
                         "Selected asset is not a Monitor."
                     )
 
-                # Periksa apakah Monitor sudah digunakan PC lain
                 other_pcs = self.search([
                     ("monitor_asset_id", "=", record.monitor_asset_id.id),
                     ("id", "!=", record.id),
@@ -234,93 +231,143 @@ class Asset(models.Model):
                 raise ValidationError("Asset Number already exists!")
 
 
-    
+    def _generate_ga_asset_number_single(self):
+
+        self.ensure_one()
+
+        if self.ga_asset_number:
+            return False
+
+        if not self.id:
+            raise ValidationError(
+                "Please save the asset first."
+            )
+
+        if not self.category_id or not self.category_id.code:
+            raise ValidationError(
+                "Category Code is required!"
+            )
+
+        if not self.receive_date:
+            raise ValidationError(
+                "Receive Date is required!"
+            )
+
+        receive_date = fields.Date.to_date(
+            self.receive_date
+        )
+
+        month_key = receive_date.strftime('%Y%m')
+
+        category_id = self.category_id.id
+        category_code = self.category_id.code
+
+        prefix = "%s%s" % (
+            category_code,
+            month_key
+        )
+
+        self.env.cr.execute(
+            "SELECT pg_advisory_xact_lock(%s, %s)",
+            (
+                category_id,
+                int(month_key)
+            )
+        )
+
+        existing_assets = self.search([
+            ('ga_asset_number', '=like', prefix + '%')
+        ])
+
+        max_sequence = 0
+
+        for existing in existing_assets:
+
+            number = existing.ga_asset_number or ''
+
+            suffix = number[len(prefix):]
+
+            if suffix.isdigit():
+                max_sequence = max(
+                    max_sequence,
+                    int(suffix)
+                )
+
+        sequence_number = max_sequence + 1
+
+        ga_number = "%s%03d" % (
+            prefix,
+            sequence_number
+        )
+
+        self.write({
+            'ga_asset_number': ga_number
+        })
+
+        return ga_number
+
+
     def action_generate_ga_asset_number(self):
-        for asset in self:
 
-            # Pastikan asset sudah disimpan
-            if not asset.id:
-                raise ValidationError(
-                    "Please save the asset first."
-                )
+        if not self:
+            return False
 
-            # Cegah generate ulang
-            if asset.ga_asset_number:
-                raise ValidationError(
-                    "GA Asset Number already generated!"
-                )
+        assets_to_generate = self.filtered(
+            lambda asset: not asset.ga_asset_number
+        )
 
-            # Validasi category
-            if not asset.category_id or not asset.category_id.code:
-                raise ValidationError(
-                    "Category Code is required!"
-                )
+        skipped_count = len(self) - len(assets_to_generate)
+        generated_count = 0
+        failed_count = 0
 
-            # Validasi receive date
-            if not asset.receive_date:
-                raise ValidationError(
-                    "Receive Date is required!"
-                )
+        failed_messages = []
 
-            # Format YYYYMM dari Receive Date
-            receive_date = fields.Date.to_date(
-                asset.receive_date
-            )
-            month_key = receive_date.strftime('%Y%m')
+        for asset in assets_to_generate:
 
-            category_id = asset.category_id.id
-            category_code = asset.category_id.code
+            try:
+                result = asset._generate_ga_asset_number_single()
 
-            # Prefix GA Number
-            prefix = "%s%s" % (
-                category_code,
-                month_key
-            )
+                if result:
+                    generated_count += 1
 
-            # Lock berdasarkan category dan bulan.
-            # Lock otomatis dilepas saat transaksi selesai.
-            self.env.cr.execute(
-                "SELECT pg_advisory_xact_lock(%s, %s)",
-                (
-                    category_id,
-                    int(month_key)
-                )
-            )
+            except ValidationError as error:
 
-            # Ambil semua nomor dengan prefix yang sama
-            existing_assets = self.search([
-                ('ga_asset_number', '=like', prefix + '%')
-            ])
+                failed_count += 1
 
-            # Cari nomor urut terbesar
-            max_sequence = 0
-
-            for existing in existing_assets:
-                number = existing.ga_asset_number or ''
-
-                suffix = number[len(prefix):]
-
-                if suffix.isdigit():
-                    max_sequence = max(
-                        max_sequence,
-                        int(suffix)
+                failed_messages.append(
+                    "%s: %s" % (
+                        asset.display_name,
+                        str(error)
                     )
+                )
 
-            # Nomor berikutnya
-            sequence_number = max_sequence + 1
+        message = (
+            "GA Asset Number Generation Completed.\n"
+            "Generated: %s\n"
+            "Skipped: %s\n"
+            "Failed: %s"
+            % (
+                generated_count,
+                skipped_count,
+                failed_count,
+            )
+        )
 
-            # Generate GA Asset Number
-            ga_number = "%s%03d" % (
-                prefix,
-                sequence_number
+        if failed_messages:
+            message += "\n\nFailed Assets:\n" + "\n".join(
+                failed_messages
             )
 
-            # Simpan
-            asset.write({
-                'ga_asset_number': ga_number
-            })
-
-        return True
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': 'GA Asset Number',
+                'message': message,
+                'type': 'warning' if failed_count else 'success',
+                'sticky': bool(failed_count),
+            },
+        }
 
 
     def action_generate_asset_label(self):
@@ -341,18 +388,11 @@ class Asset(models.Model):
             },
         }
 
-    # ==========================================================
-    # [BARU] GENERATE ASSET LABEL BASED ON NUMBER TYPE
-    # ==========================================================
 
     def action_generate_asset_label_with_type(self, number_type):
 
         if not self:
             return False
-
-        # ==========================================================
-        # [BARU] SELECT ASSET NUMBER FIELD
-        # ==========================================================
 
         if number_type not in ('old', 'new'):
             raise ValidationError(
@@ -365,10 +405,6 @@ class Asset(models.Model):
             'name' if number_type == 'old'
             else 'ga_asset_number'
         )
-
-        # ==========================================================
-        # [BARU] VALIDATE GA ASSET NUMBER
-        # ==========================================================
 
         if number_type == 'new':
 
@@ -391,18 +427,12 @@ class Asset(models.Model):
                     % missing_list
                 )
 
-        # ==========================================================
-        # CHECK ASSET LABEL ALREADY GENERATED
-        # ==========================================================
-
         already_generated = self.filtered(
             lambda asset: asset.asset_label_generated
         )
 
         if already_generated:
 
-            # [DIUBAH]
-            # Menampilkan nomor aset sesuai pilihan wizard.
             asset_numbers = already_generated.mapped(number_field)
 
             asset_list = "\n".join(
@@ -431,10 +461,6 @@ class Asset(models.Model):
         worksheet = workbook.add_worksheet(
             'Asset Labels'
         )
-
-        # ==========================================================
-        # PAGE SETUP
-        # ==========================================================
 
         worksheet.set_landscape()
         worksheet.set_paper(9)  # A4
@@ -559,10 +585,6 @@ class Asset(models.Model):
             'border_color': '#000000',
         })
 
-        # ==========================================================
-        # GENERATE LABEL
-        # ==========================================================
-
         for index, asset in enumerate(self):
 
             page_index = index // 45
@@ -614,7 +636,6 @@ class Asset(models.Model):
 
             title = asset.specification or ''
 
-            # [DIUBAH]
             # Mengambil nomor aset sesuai pilihan wizard.
             asset_number = getattr(asset, number_field) or ''
 
@@ -817,10 +838,6 @@ class Asset(models.Model):
                 subtype_xmlid='mail.mt_note',
             )
 
-        # ==========================================================
-        # CREATE ATTACHMENT
-        # ==========================================================
-
         attachment = self.env['ir.attachment'].create({
             'name': 'Asset_Labels.xlsx',
             'type': 'binary',
@@ -833,10 +850,6 @@ class Asset(models.Model):
             'res_id': self[0].id,
         })
 
-        # ==========================================================
-        # DOWNLOAD
-        # ==========================================================
-
         return {
             'type': 'ir.actions.act_url',
             'url': '/web/content/%s?download=true' % attachment.id,
@@ -847,10 +860,6 @@ class Asset(models.Model):
     def action_generate_asset_excel(self):
         if not self:
             return False
-
-        # ==========================================================
-        # CREATE EXCEL IN MEMORY
-        # ==========================================================
 
         output = io.BytesIO()
 
@@ -949,10 +958,6 @@ class Asset(models.Model):
             ('Picture', 'asset_image'),
         ]
 
-        # ==========================================================
-        # TITLE
-        # ==========================================================
-
         total_columns = len(columns)
         worksheet.merge_range(
             0,
@@ -965,10 +970,6 @@ class Asset(models.Model):
 
         worksheet.set_row(0, 25)
 
-        # ==========================================================
-        # HEADER
-        # ==========================================================
-
         header_row = 2
 
         for col, (label, field_name) in enumerate(columns):
@@ -980,10 +981,6 @@ class Asset(models.Model):
             )
 
         worksheet.set_row(header_row, 30)
-
-        # ==========================================================
-        # SELECTION LABELS
-        # ==========================================================
 
         state_selection = dict(
             self._fields['state'].selection
@@ -1001,36 +998,14 @@ class Asset(models.Model):
             self._fields['storage_size'].selection
         )
 
-        # ==========================================================
-        # WRITE ASSET DATA
-        # ==========================================================
-
         for row, asset in enumerate(
             self,
             start=header_row + 1
         ):
 
-            # ------------------------------------------------------
-            # ASSET NUMBER
-            # ------------------------------------------------------
-
             worksheet.write(row,0,asset.name or '',text_format)
-
-            # ------------------------------------------------------
-            # CATEGORY
-            # ------------------------------------------------------
-
             worksheet.write(row,1,asset.category_id.display_name if asset.category_id else '',text_format)
-
-            # ------------------------------------------------------
-            # SERIAL NUMBER
-            # ------------------------------------------------------
-
             worksheet.write(row,2,asset.serial_number or '',text_format)
-
-            # ------------------------------------------------------
-            # PURCHASE DATE
-            # ------------------------------------------------------
 
             if asset.purchase_date:
                 purchase_date = fields.Date.from_string(
@@ -1051,161 +1026,33 @@ class Asset(models.Model):
                     date_format,
                 )
 
-            # ------------------------------------------------------
-            # STATUS
-            # ------------------------------------------------------
-
             worksheet.write(row,4,state_selection.get(asset.state,'') if asset.state else '',center_format)
-
-            # ------------------------------------------------------
-            # USED BY
-            # ------------------------------------------------------
-
             worksheet.write(row,5,asset.employee_id.display_name if asset.employee_id else '', text_format)
-
-            # ------------------------------------------------------
-            # DIVISION
-            # ------------------------------------------------------
-
             worksheet.write(row,6,asset.division_id.display_name if asset.division_id else '', text_format)
-
-            # ------------------------------------------------------
-            # SPECIFICATION
-            # ------------------------------------------------------
-
             worksheet.write(row, 7, asset.specification or '', text_format)
-
-            # ------------------------------------------------------
-            # ACTIVATION NUMBER
-            # ------------------------------------------------------
-
             worksheet.write(row,8,asset.activation_number or '',text_format)
-
-            # ------------------------------------------------------
-            # SYSTEM MODEL
-            # ------------------------------------------------------
-
             worksheet.write(row,9,asset.system_model or '', text_format)
-
-            # ------------------------------------------------------
-            # BRAND
-            # ------------------------------------------------------
-
             worksheet.write(row,10, asset.brand_id.display_name if asset.brand_id else '', text_format)
-
-            # ------------------------------------------------------
-            # LOCATION
-            # ------------------------------------------------------
-
             worksheet.write(row,11,asset.location_id.display_name if asset.location_id else '', text_format)
-
-            # ------------------------------------------------------
-            # RAM
-            # ------------------------------------------------------
-
             worksheet.write(row,12,ram_selection.get(asset.ram,'') if asset.ram else '',center_format)
-
-            # ------------------------------------------------------
-            # STORAGE TYPE
-            # ------------------------------------------------------
-
             worksheet.write(row,13,storage_type_selection.get(asset.storage_type,'') if asset.storage_type else '',center_format)
-
-            # ------------------------------------------------------
-            # STORAGE SIZE
-            # ------------------------------------------------------
-
             worksheet.write(row,14,storage_size_selection.get(asset.storage_size,'') if asset.storage_size else '',center_format)
-
-            # ------------------------------------------------------
-            # ANTIVIRUS
-            # ------------------------------------------------------
-
             worksheet.write(row,15,'Yes' if asset.antivirus else 'No',center_format)
-
-            # ------------------------------------------------------
-            # ANTIVIRUS BRANDS
-            # ------------------------------------------------------
-
             worksheet.write(row,16,asset.antivirus_brand or '',text_format)
-
-            # ------------------------------------------------------
-            # CHARGER
-            # ------------------------------------------------------
-
             worksheet.write(row,17,'Yes' if asset.charger else 'No',center_format)
-
-            # ------------------------------------------------------
-            # MOUSE
-            # ------------------------------------------------------
-
             worksheet.write(row,18,'Yes' if asset.mouse else 'No',center_format)
-
-            # ------------------------------------------------------
-            # KEYBOARD
-            # ------------------------------------------------------
-
             worksheet.write(row,19,'Yes' if asset.keyboard else 'No',center_format)
-
-            # ------------------------------------------------------
-            # NOTES
-            # ------------------------------------------------------
-
             worksheet.write(row,20,asset.notes or '',text_format,)
-
-            # ------------------------------------------------------
-            # UPS
-            # ------------------------------------------------------
-
             worksheet.write(row,21,'Yes' if asset.has_ups else 'No',center_format)
-
-            # ------------------------------------------------------
-            # UPS NUMBER
-            # ------------------------------------------------------
-
             worksheet.write(row,22,asset.ups_asset_id.display_name if asset.ups_asset_id else '',text_format,)
-
-            # ------------------------------------------------------
-            # USED BY PC
-            # ------------------------------------------------------
-
             pc_names = ', '.join(asset.pc_asset_ids.mapped('name'))
             worksheet.write(row,23, pc_names,text_format)
-
-            # ------------------------------------------------------
-            # IS PC
-            # ------------------------------------------------------
-
             worksheet.write(row, 24, 'Yes' if asset.is_pc else 'No', center_format)
-
-            # ------------------------------------------------------
-            # IS UPS
-            # ------------------------------------------------------
-
             worksheet.write(row, 25, 'Yes' if asset.is_ups else 'No',center_format)
-
-            # ------------------------------------------------------
-            # LICENSE
-            # ------------------------------------------------------
-
             worksheet.write(row, 26, asset.lisence_id.display_name if asset.lisence_id else '',text_format)
-            
-            # ------------------------------------------------------
-            # ANTIVIRUS SOFTWARE
-            # ------------------------------------------------------
-
             worksheet.write(row,27,asset.antivirus_license_id.display_name if asset.antivirus_license_id else '', text_format)
-
-            # ------------------------------------------------------
-            # PICTURE
-            # ------------------------------------------------------
-
             worksheet.write(row,28,'Yes' if asset.asset_image else 'No',center_format)
             worksheet.set_row(row, 45,)
-
-        # ==========================================================
-        # COLUMN WIDTH
-        # ==========================================================
 
         widths = [
             18,  # Asset Number
@@ -1246,18 +1093,10 @@ class Asset(models.Model):
                 width,
             )
 
-        # ==========================================================
-        # FREEZE HEADER
-        # ==========================================================
-
         worksheet.freeze_panes(
             header_row + 1,
             0,
         )
-
-        # ==========================================================
-        # FILTER
-        # ==========================================================
 
         worksheet.autofilter(
             header_row,
@@ -1265,10 +1104,6 @@ class Asset(models.Model):
             header_row + len(self),
             total_columns - 1,
         )
-
-        # ==========================================================
-        # PAGE SETUP
-        # ==========================================================
 
         worksheet.set_landscape()
         worksheet.set_paper(9)
@@ -1290,21 +1125,10 @@ class Asset(models.Model):
             header_row,
         )
 
-        # ==========================================================
-        # CLOSE WORKBOOK
-        # ==========================================================
-
         workbook.close()
-
         output.seek(0)
-
         file_data = output.read()
-
         output.close()
-
-        # ==========================================================
-        # CREATE ATTACHMENT
-        # ==========================================================
 
         attachment = self.env['ir.attachment'].create({
             'name': 'Asset_List.xlsx',
@@ -1318,20 +1142,11 @@ class Asset(models.Model):
             'res_id': self[0].id,
         })
 
-        # ==========================================================
-        # DOWNLOAD
-        # ==========================================================
-
         return {
             'type': 'ir.actions.act_url',
             'url': '/web/content/%s?download=true' % attachment.id,
             'target': 'self',
         }
-
-
-# ==========================================================
-# [BARU] ASSET LABEL WIZARD
-# ==========================================================
 
 class AssetLabelWizard(models.TransientModel):
     _name = 'itsm.asset.label.wizard'
